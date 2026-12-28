@@ -1,0 +1,49 @@
+﻿"""Sandbox entrypoint for predicted-stocks-week-01 (program/v1, Python 3.13, stdlib only).
+
+The grader runs this offline as `python3 -P -s /bot/main.py` with a read-only
+repository at /bot and an empty writable /output.  All this entry has to do is
+hand the grader the signed PREDICTED.json bind receipt and a small manifest of
+the live strategy that produced the paper-trading record.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+
+
+def main() -> int:
+    bot_dir = Path(os.environ.get("MAKEFUN_BOT_DIR", "/bot"))
+    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    src = bot_dir / "PREDICTED.json"
+    dst = output_dir / "PREDICTED.json"
+    try:
+        shutil.copyfile(src, dst)
+    except OSError as exc:
+        print(f"PREDICTED.json could not be copied from {bot_dir}: {exc}", file=sys.stderr)
+        return 1
+    # Make our own copy readable to the grader's user regardless of its umask.
+    try:
+        os.chmod(dst, 0o644)
+    except OSError:
+        pass
+    manifest = {
+        "entry": "predicted-stocks-week-01",
+        "strategy": "strait-ledger-momentum",
+        "files": ["PREDICTED.json", "strategy/bot.py", "strategy/signals.py", "strategy/risk.py"],
+    }
+    manifest_path = output_dir / "entry_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(manifest_path, 0o644)
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
