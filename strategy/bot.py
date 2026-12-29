@@ -185,7 +185,7 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
         last = closes[-1] if closes else float(pos.get("mark_price") or 0.0)
         ent = entry_price.get(sym)
         if ent is None:
-            ent = float(pos.get("avg_entry_price") or pos.get("mark_price") or 0.0)
+            ent = float(pos.get("avg_cost") or pos.get("mark_price") or 0.0)
         reason = risk.should_exit(ent, last) if ent else None
         if reason:
             intents.append({"action": "sell", "symbol": sym, "qty": qty, "why": reason, "close": True})
@@ -254,7 +254,7 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
     tranches = state.setdefault("tranches", {})
     for sym in list(positions):
         if float(positions[sym].get("qty") or 0.0) > 0 and sym not in tranches:
-            entry_price[sym] = float(positions[sym].get("avg_entry_price") or positions[sym].get("mark_price") or 0.0)
+            entry_price[sym] = float(positions[sym].get("avg_cost") or positions[sym].get("mark_price") or 0.0)
             entry_price[sym + ":at"] = time.time()
             tranches[sym] = 1
 
