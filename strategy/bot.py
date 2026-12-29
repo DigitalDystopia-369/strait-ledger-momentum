@@ -253,10 +253,15 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
     entry_price = state.setdefault("entry_price", {})
     tranches = state.setdefault("tranches", {})
     for sym in list(positions):
-        if float(positions[sym].get("qty") or 0.0) > 0 and sym not in tranches:
-            entry_price[sym] = float(positions[sym].get("avg_cost") or positions[sym].get("mark_price") or 0.0)
-            entry_price[sym + ":at"] = time.time()
-            tranches[sym] = 1
+        if float(positions[sym].get("qty") or 0.0) > 0:
+            avg_cost = float(positions[sym].get("avg_cost") or 0.0)
+            if avg_cost > 0.0:
+                entry_price[sym] = avg_cost  # actual average fill price from predicted.gg
+            elif sym not in tranches:
+                entry_price[sym] = float(positions[sym].get("mark_price") or 0.0)
+            if sym not in tranches:
+                entry_price[sym + ":at"] = time.time()
+                tranches[sym] = 1
 
     open_orders = api.get_orders()
     pending_symbols = {o.get("symbol") for o in open_orders if o.get("symbol") and o.get("client_order_id", "").startswith("mf1.") and ".probe" not in o.get("client_order_id", "")}
