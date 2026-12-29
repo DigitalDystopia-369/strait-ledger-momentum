@@ -1,1 +1,1 @@
-﻿"""Package marker for the Strait Ledger Momentum strategy."""
+"""Package marker for the Strait Ledger Momentum strategy (predicted-stocks-week-01)."""

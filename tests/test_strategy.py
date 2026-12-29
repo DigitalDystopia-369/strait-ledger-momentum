@@ -1,4 +1,4 @@
-﻿"""Offline unit tests for the Strait Ledger Momentum strategy.
+"""Offline unit tests for the Strait Ledger Momentum signal library.
 
 Run: python -m unittest discover -s tests -v   (from the repository root)
 """

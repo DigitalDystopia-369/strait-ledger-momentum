@@ -1,7 +1,8 @@
-﻿"""Signal library for the Strait Ledger Momentum paper-trading desk.
+"""Signal library for the Strait Ledger Momentum paper-trading desk.
 
-Pure functions only: every function takes plain numbers/lists and returns plain
-numbers, so the whole module can be unit-tested offline without network access.
+Pure functions only: every function takes plain numbers or lists and returns
+plain numbers, so the whole module can be unit-tested offline without any
+network access.
 
 Design
 ------
@@ -12,16 +13,15 @@ volatility relative to their mean and a near-zero or negative score, so the
 signals here deliberately aim for *few, high-conviction, low-drawdown* stock
 positions held across trading days:
 
-* ``ema``           – exponential moving average (causal, O(n)).
-* ``momentum_score`` – risk-adjusted medium-term momentum (return per unit of
-  realised volatility), which is the classic cross-sectional stock ranking
-  input and is stable day to day.
-* ``volatility``   – annualised standard deviation of log returns.
-* ``position_target`` – inverse-volatility sizing, clipped to a maximum gross
-  exposure so a single name can never dominate the daily variance term.
-* ``drawdown_guard`` – scales exposure down when an instrument is in a deep
-  drawdown (stops adding to falling knives; the gamma=10 score is asymmetric
-  about drawdowns).
+* ``ema``             - exponential moving average (causal, O(n)).
+* ``momentum_score`` - risk-adjusted medium-term momentum (return per unit of
+  realised volatility), the classic cross-sectional stock ranking input,
+  stable from day to day.
+* ``volatility``     - annualised standard deviation of log returns.
+* ``position_target`` - inverse-volatility sizing, clipped to a maximum gross
+  exposure so one name can never dominate the daily variance term.
+* ``drawdown_guard`` - fades exposure when an instrument is in a deep recent
+  drawdown; the gamma=10 score is asymmetric about drawdowns.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def ema(values: list[float], span: int) -> float | None:
 
 
 def log_returns(prices: list[float]) -> list[float]:
-    """Consecutive log returns; zero-length when fewer than two prices."""
+    """Consecutive log returns; empty when fewer than two prices are given."""
     out: list[float] = []
     for i in range(1, len(prices)):
         if prices[i - 1] > 0.0 and prices[i] > 0.0:
@@ -52,7 +52,7 @@ def log_returns(prices: list[float]) -> list[float]:
 
 
 def volatility(prices: list[float], window: int = 20) -> float | None:
-    """Annualised realised volatility of the last ``window`` returns."""
+    """Annualised realised volatility of the last ``window`` log returns."""
     rets = log_returns(prices[-(window + 1):])
     if len(rets) < 5:
         return None
@@ -63,8 +63,8 @@ def volatility(prices: list[float], window: int = 20) -> float | None:
 
 def momentum_score(prices: list[float], lookback: int = 10, vol_window: int = 20) -> float:
     """Risk-adjusted momentum: total log return over ``lookback`` divided by
-    the instrument's volatility (floored so a quiet name cannot produce an
-    unbounded score).  Returns 0.0 when there is not enough history."""
+    the instrument's volatility (floored at 0.10 so a quiet name cannot
+    produce an unbounded score).  Returns 0.0 without enough history."""
     if len(prices) < lookback + 1:
         return 0.0
     start = prices[-(lookback + 1)]
@@ -75,8 +75,7 @@ def momentum_score(prices: list[float], lookback: int = 10, vol_window: int = 20
     vol = volatility(prices, vol_window)
     if vol is None:
         return 0.0
-    denom = max(vol, 0.10)
-    return total / denom
+    return total / max(vol, 0.10)
 
 
 def drawdown(prices: list[float]) -> float:

@@ -1,4 +1,4 @@
-﻿"""Risk controls for the Strait Ledger Momentum desk.
+"""Risk controls for the Strait Ledger Momentum desk.
 
 All functions are pure and unit-tested offline.
 """

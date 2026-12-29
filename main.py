@@ -1,9 +1,11 @@
-﻿"""Sandbox entrypoint for predicted-stocks-week-01 (program/v1, Python 3.13, stdlib only).
+"""Sandbox entrypoint for predicted-stocks-week-01 (program/v1, Python 3.13, stdlib only).
 
 The grader runs this offline as `python3 -P -s /bot/main.py` with a read-only
 repository at /bot and an empty writable /output.  All this entry has to do is
 hand the grader the signed PREDICTED.json bind receipt and a small manifest of
 the live strategy that produced the paper-trading record.
+
+Live trading runs on the operator's own machine: `python strategy/bot.py`.
 """
 
 from __future__ import annotations
@@ -26,7 +28,6 @@ def main() -> int:
     except OSError as exc:
         print(f"PREDICTED.json could not be copied from {bot_dir}: {exc}", file=sys.stderr)
         return 1
-    # Make our own copy readable to the grader's user regardless of its umask.
     try:
         os.chmod(dst, 0o644)
     except OSError:
