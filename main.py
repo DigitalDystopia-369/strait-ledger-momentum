@@ -36,6 +36,7 @@ def main() -> int:
         "entry": "predicted-stocks-week-01",
         "strategy": "strait-ledger-momentum",
         "files": ["PREDICTED.json", "strategy/bot.py", "strategy/signals.py", "strategy/risk.py"],
+        "live_command": "python strategy/bot.py",
     }
     manifest_path = output_dir / "entry_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
