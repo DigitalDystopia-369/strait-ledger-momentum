@@ -102,7 +102,7 @@ def drawdown_guard(prices: list[float], soft: float = 0.05, hard: float = 0.12) 
 
 def position_target(score: float, vol: float | None, equity: float, price: float,
                       max_weight: float = 0.20, target_vol: float = 0.20,
-                      min_score: float = 0.15) -> float:
+                      min_score: float = 0.10) -> float:
     """Notional target (USD) for one symbol.
 
     * No position when the score is below ``min_score`` or the price is invalid.

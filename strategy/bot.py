@@ -208,7 +208,7 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
         if now_ts - float(entry_price.get(sym + ":at") or now_ts) < risk.TRANCHE_INTERVAL_SEC:
             continue
         score, vol, price = scored.get(sym, (0.0, 0.0, 0.0))
-        if score < 0.15 or price <= 0.0:
+        if score < risk.TREND_THRESHOLD or price <= 0.0:
             continue
         target = signals.position_target(score, vol, equity, price, max_weight=risk.MAX_SINGLE_WEIGHT)
         allowed = risk.allowed_notional(equity, current_gross, price)
@@ -228,7 +228,7 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
             continue
         if open_names >= risk.MAX_NAMES:
             break
-        if score < 0.15:
+        if score < risk.TREND_THRESHOLD:
             break
         target = signals.position_target(score, vol, equity, price, max_weight=risk.MAX_SINGLE_WEIGHT)
         allowed = risk.allowed_notional(equity, current_gross, price)

@@ -9,6 +9,7 @@ MAX_GROSS_EXPOSURE = 0.90      # never more than 90% of equity at risk
 MAX_SINGLE_WEIGHT = 0.12       # at most 12% of equity in one name
 MAX_NAMES = 10                 # at most ten concurrent positions
 MIN_ORDER_NOTIONAL = 500.0     # skip dust orders (they only add fee noise)
+TREND_THRESHOLD = 0.10         # minimum risk-adjusted momentum to open or add
 STOP_LOSS_DRAWDOWN = 0.10      # exit a name after a 10% drawdown from entry
 TAKE_PROFIT_GAIN = 0.25        # trim a name after a 25% gain from entry
 TRANCHE_COUNT = 2              # each entry is built in two tranches
