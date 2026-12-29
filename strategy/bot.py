@@ -34,9 +34,23 @@ DEFAULT_SYMBOLS = [
     "SPY", "QQQ", "DIA", "IWM", "AAPL", "MSFT", "AMZN",
     "META", "GOOGL", "NVDA", "AVGO", "NFLX", "TSLA", "XLK",
 ]
-STATE_FILE = Path(__file__).resolve().parent.parent / "bot_state.json"
-LOG_FILE = Path(__file__).resolve().parent.parent / "bot_log.jsonl"
+DATA_DIR_ENV = os.environ.get("BOT_DATA_DIR") or str(Path(__file__).resolve().parent.parent)
+STATE_FILE = Path(DATA_DIR_ENV) / "bot_state.json"
+LOG_FILE = Path(DATA_DIR_ENV) / "bot_log.jsonl"
 ASSET_CLASS = "stock"
+# US equities regular session is 09:30–16:00 New York time.  We use UTC
+# equivalents safe for both EDT/EST: 14:30–20:45 UTC covers all regular hours.
+REGULAR_SESSION_OPEN_HHMM = (14, 30)
+REGULAR_SESSION_CLOSE_HHMM = (20, 45)
+
+
+def in_regular_session(now: datetime | None = None) -> bool:
+    """True when NYSE is in its regular session (weekdays, 14:30–20:45 UTC)."""
+    now = now or datetime.now(timezone.utc)
+    if now.weekday() >= 5:
+        return False
+    hhmm = (now.hour, now.minute)
+    return REGULAR_SESSION_OPEN_HHMM <= hhmm < REGULAR_SESSION_CLOSE_HHMM
 
 
 def now_iso() -> str:
@@ -273,12 +287,15 @@ def main() -> int:
     api = Api(base_url, api_key)
     state = load_state()
     while True:
-        try:
-            run_once(api, state, commit8, symbols, feed_url, dry_run=args.dry_run)
-        except Exception as exc:
-            log("cycle_error", error=str(exc)[:300])
-        if args.once:
-            break
+        if args.once or in_regular_session():
+            try:
+                run_once(api, state, commit8, symbols, feed_url, dry_run=args.dry_run)
+            except Exception as exc:
+                log("cycle_error", error=str(exc)[:300])
+            if args.once:
+                break
+        else:
+            log("outside_regular_session", next_check_seconds=poll)
         time.sleep(poll)
     return 0
 
