@@ -82,11 +82,19 @@ class TestSignals(unittest.TestCase):
 class TestRisk(unittest.TestCase):
     def test_allowed_notional_respects_gross_cap(self):
         a = risk.allowed_notional(100000.0, 0.0, 100.0)
-        self.assertAlmostEqual(a, 20000.0)
+        self.assertAlmostEqual(a, 100000.0 * risk.MAX_SINGLE_WEIGHT)
         b = risk.allowed_notional(100000.0, 85000.0, 100.0)
         self.assertAlmostEqual(b, 5000.0)
         c = risk.allowed_notional(100000.0, 95000.0, 100.0)
         self.assertEqual(c, 0.0)
+
+    def test_tranche_notional_split(self):
+        first = risk.tranche_notional(12000.0, 0)
+        second = risk.tranche_notional(12000.0, 1)
+        third = risk.tranche_notional(12000.0, 2)
+        self.assertAlmostEqual(first + second, 12000.0)
+        self.assertGreater(first, second)
+        self.assertEqual(third, 0.0)
 
     def test_should_exit_stop_loss(self):
         self.assertEqual(risk.should_exit(100.0, 89.0), "stop_loss")
@@ -98,7 +106,7 @@ class TestRisk(unittest.TestCase):
         self.assertIsNone(risk.should_exit(100.0, 105.0))
 
     def test_clamp_weight(self):
-        self.assertEqual(risk.clamp_weight(0.5), 0.20)
+        self.assertEqual(risk.clamp_weight(0.5), risk.MAX_SINGLE_WEIGHT)
         self.assertEqual(risk.clamp_weight(-0.1), 0.0)
 
 

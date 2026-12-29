@@ -6,11 +6,23 @@ All functions are pure and unit-tested offline.
 from __future__ import annotations
 
 MAX_GROSS_EXPOSURE = 0.90      # never more than 90% of equity at risk
-MAX_SINGLE_WEIGHT = 0.20       # at most 20% of equity in one name
-MAX_NAMES = 5                  # at most five concurrent positions
+MAX_SINGLE_WEIGHT = 0.12       # at most 12% of equity in one name
+MAX_NAMES = 10                 # at most ten concurrent positions
 MIN_ORDER_NOTIONAL = 500.0     # skip dust orders (they only add fee noise)
 STOP_LOSS_DRAWDOWN = 0.10      # exit a name after a 10% drawdown from entry
 TAKE_PROFIT_GAIN = 0.25        # trim a name after a 25% gain from entry
+TRANCHE_COUNT = 2              # each entry is built in two tranches
+FIRST_TRANCHE_SHARE = 0.60     # 60% at entry, the rest once momentum persists
+TRANCHE_INTERVAL_SEC = 2700    # wait 45 minutes before adding the second tranche
+
+
+def tranche_notional(target: float, placed: int) -> float:
+    """Notional of the next tranche for a name that already has ``placed`` tranches."""
+    if placed <= 0:
+        return target * FIRST_TRANCHE_SHARE
+    if placed == 1:
+        return target * (1.0 - FIRST_TRANCHE_SHARE)
+    return 0.0
 
 
 def allowed_notional(equity: float, current_gross: float, price: float,

@@ -151,11 +151,21 @@ def fetch_prices(symbols: list[str], feed_url: str) -> dict[str, list[float]]:
 
 
 def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]], equity: float,
-            entry_price: dict[str, float]) -> list[dict[str, Any]]:
+            entry_price: dict[str, float], tranches: dict[str, int] | None = None,
+            now_ts: float | None = None) -> list[dict[str, Any]]:
     """Pure decision function: returns a list of intents.
 
     Each intent: {"action": "buy"|"sell", "symbol": ..., "notional"|"qty": ..., "why": ...}
+
+    ``tranches`` maps a symbol to how many entry tranches were already filled and
+    ``entry_time``/``entry_price`` track when each was first opened, so a held
+    name can receive its second tranche once the first has aged
+    ``risk.TRANCHE_INTERVAL_SEC`` and momentum still holds.
     """
+    if tranches is None:
+        tranches = {}
+    if now_ts is None:
+        now_ts = time.time()
     intents: list[dict[str, Any]] = []
     current_gross = 0.0
     for sym, pos in positions.items():
@@ -180,19 +190,37 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
             current_gross -= qty * last
 
     held = {sym for sym, pos in positions.items() if float(pos.get("qty") or 0.0) > 0}
-    # 2) entries ranked by risk-adjusted momentum
-    ranked: list[tuple[float, str, float, float]] = []
+    closing = {i["symbol"] for i in intents if i.get("close")}
+    # 2) score every symbol once: risk-adjusted momentum damped by recent drawdown
+    scored: dict[str, tuple[float, float, float]] = {}
     for sym, closes in prices.items():
-        if sym in held:
-            continue
-        score = signals.momentum_score(closes, lookback=10, vol_window=20)
-        vol = signals.volatility(closes, 20)
-        price = closes[-1]
+        raw = signals.momentum_score(closes, lookback=10, vol_window=20)
+        vol = signals.volatility(closes, 20) or 0.0
         guard = signals.drawdown_guard(closes[-20:], soft=0.05, hard=0.20)
-        ranked.append((score * guard, sym, vol or 0.0, price))
-    ranked.sort(key=lambda r: (-r[0], r[1]))
+        scored[sym] = (raw * guard, vol, closes[-1])
 
-    open_names = len([s for s in held if not any(i.get("close") and i["symbol"] == s for i in intents)])
+    # 3) add the second tranche to a held name whose trend persisted
+    for sym in sorted(held - closing):
+        if tranches.get(sym, 0) != 1:
+            continue
+        if now_ts - float(entry_price.get(sym + ":at") or now_ts) < risk.TRANCHE_INTERVAL_SEC:
+            continue
+        score, vol, price = scored.get(sym, (0.0, 0.0, 0.0))
+        if score < 0.15 or price <= 0.0:
+            continue
+        target = signals.position_target(score, vol, equity, price, max_weight=risk.MAX_SINGLE_WEIGHT)
+        allowed = risk.allowed_notional(equity, current_gross, price)
+        add = min(risk.tranche_notional(target, 1), allowed)
+        if add < risk.MIN_ORDER_NOTIONAL:
+            continue
+        intents.append({"action": "buy", "symbol": sym, "notional": round(add, 2),
+                         "why": f"tranche2 momentum_score={score:.3f}"})
+        current_gross += add
+
+    # 4) new entries ranked by risk-adjusted momentum
+    ranked = sorted(((scored[s][0], s, scored[s][1], scored[s][2]) for s in scored if s not in held),
+                     key=lambda r: (-r[0], r[1]))
+    open_names = len(held - closing)
     for score, sym, vol, price in ranked:
         if open_names >= risk.MAX_NAMES:
             break
@@ -200,7 +228,7 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
             break
         target = signals.position_target(score, vol, equity, price, max_weight=risk.MAX_SINGLE_WEIGHT)
         allowed = risk.allowed_notional(equity, current_gross, price)
-        notional = min(target, allowed)
+        notional = min(risk.tranche_notional(target, 0), allowed)
         if notional < risk.MIN_ORDER_NOTIONAL:
             continue
         intents.append({"action": "buy", "symbol": sym, "notional": round(notional, 2), "why": f"momentum_score={score:.3f}"})
@@ -219,11 +247,14 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
     positions = {p["symbol"]: p for p in api.get_positions() if p.get("symbol")}
     prices = fetch_prices(symbols, feed_url)
     entry_price = state.setdefault("entry_price", {})
+    tranches = state.setdefault("tranches", {})
     for sym in list(positions):
         if float(positions[sym].get("qty") or 0.0) > 0 and sym not in entry_price:
             entry_price[sym] = float(positions[sym].get("avg_entry_price") or positions[sym].get("mark_price") or 0.0)
+            entry_price[sym + ":at"] = time.time()
+            tranches.setdefault(sym, 1)
 
-    intents = decide(positions, prices, equity, entry_price)
+    intents = decide(positions, prices, equity, entry_price, tranches, now_ts=time.time())
     results: list[dict[str, Any]] = []
     for intent in intents:
         state["seq"] = int(state.get("seq", 0)) + 1
@@ -256,10 +287,14 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
             log("order_accepted", **rec)
             if intent["action"] == "buy":
                 entry_price[intent["symbol"]] = float(prices[intent["symbol"]][-1]) if intent["symbol"] in prices else 0.0
+                entry_price.setdefault(intent["symbol"] + ":at", time.time())
+                tranches[intent["symbol"]] = int(tranches.get(intent["symbol"], 0)) + 1
         results.append(rec)
     for sym, pos in positions.items():
         if float(pos.get("qty") or 0.0) <= 0:
             entry_price.pop(sym, None)
+            entry_price.pop(sym + ":at", None)
+            tranches.pop(sym, None)
     state["last_cycle"] = now_iso()
     if not dry_run:
         save_state(state)

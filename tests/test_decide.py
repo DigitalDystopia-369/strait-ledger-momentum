@@ -27,15 +27,34 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(syms[:2], ["AMZN", "QQQ"])  # deterministic alphabetic tie-break
 
     def test_respects_max_names(self):
-        prices = {f"S{i}": UP for i in range(9)}
+        prices = {f"S{i}": UP for i in range(20)}
         intents = bot.decide({}, prices, 100_000.0, {})
-        self.assertLessEqual(len(intents), risk.MAX_NAMES)
+        self.assertEqual(len(intents), risk.MAX_NAMES)
 
     def test_total_notional_within_gross_cap(self):
-        prices = {f"S{i}": UP for i in range(9)}
+        prices = {f"S{i}": UP for i in range(20)}
         intents = bot.decide({}, prices, 100_000.0, {})
         total = sum(i["notional"] for i in intents)
         self.assertLessEqual(total, 100_000.0 * risk.MAX_GROSS_EXPOSURE + 1e-6)
+
+    def test_first_tranche_is_partial(self):
+        prices = {"SPY": UP}
+        intents = bot.decide({}, prices, 100_000.0, {})
+        self.assertEqual(len(intents), 1)
+        # 60% of the 12% single-name target, scaled by confidence
+        self.assertLess(intents[0]["notional"], 100_000.0 * risk.MAX_SINGLE_WEIGHT)
+
+    def test_second_tranche_after_interval(self):
+        positions = {"SPY": {"symbol": "SPY", "qty": "10", "mark_price": "600"}}
+        prices = {"SPY": UP}
+        at_entry = UP[-1]
+        early = bot.decide(positions, prices, 100_000.0, {"SPY": at_entry, "SPY:at": 1_000_000.0},
+                            {"SPY": 1}, now_ts=1_000_000.0 + 10)
+        self.assertEqual(early, [])  # too soon for the second tranche
+        late = bot.decide(positions, prices, 100_000.0, {"SPY": at_entry, "SPY:at": 1_000_000.0},
+                           {"SPY": 1}, now_ts=1_000_000.0 + risk.TRANCHE_INTERVAL_SEC + 1)
+        self.assertEqual(len(late), 1)
+        self.assertIn("tranche2", late[0]["why"])
 
     def test_exit_stop_loss_for_held_position(self):
         positions = {"MSFT": {"symbol": "MSFT", "qty": "10", "mark_price": "70"}}
