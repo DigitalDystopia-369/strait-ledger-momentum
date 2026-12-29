@@ -69,6 +69,11 @@ class TestDecide(unittest.TestCase):
         intents = bot.decide(positions, {"SPY": UP}, 100_000.0, {"SPY": 600.0})
         self.assertFalse([i for i in intents if i["symbol"] == "SPY" and i["action"] == "buy"])
 
+    def test_pending_symbol_is_skipped(self):
+        prices = {"AMZN": UP, "QQQ": UP}
+        intents = bot.decide({}, prices, 100_000.0, {}, pending_symbols={"AMZN"})
+        self.assertEqual([i["symbol"] for i in intents], ["QQQ"])
+
 
 if __name__ == "__main__":
     unittest.main()

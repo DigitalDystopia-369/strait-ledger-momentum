@@ -152,20 +152,22 @@ def fetch_prices(symbols: list[str], feed_url: str) -> dict[str, list[float]]:
 
 def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]], equity: float,
             entry_price: dict[str, float], tranches: dict[str, int] | None = None,
-            now_ts: float | None = None) -> list[dict[str, Any]]:
+            now_ts: float | None = None, pending_symbols: set[str] | None = None) -> list[dict[str, Any]]:
     """Pure decision function: returns a list of intents.
 
     Each intent: {"action": "buy"|"sell", "symbol": ..., "notional"|"qty": ..., "why": ...}
 
     ``tranches`` maps a symbol to how many entry tranches were already filled and
-    ``entry_time``/``entry_price`` track when each was first opened, so a held
-    name can receive its second tranche once the first has aged
-    ``risk.TRANCHE_INTERVAL_SEC`` and momentum still holds.
+    ``entry_price["<sym>:at"]`` records when it was first opened, so a held name
+    can receive its second tranche once it has aged ``risk.TRANCHE_INTERVAL_SEC``
+    while momentum still holds.  ``pending_symbols`` are symbols with an accepted
+    but not yet filled order: they are treated as held to avoid double entries.
     """
     if tranches is None:
         tranches = {}
     if now_ts is None:
         now_ts = time.time()
+    pending_symbols = pending_symbols or set()
     intents: list[dict[str, Any]] = []
     current_gross = 0.0
     for sym, pos in positions.items():
@@ -220,8 +222,10 @@ def decide(positions: dict[str, dict[str, Any]], prices: dict[str, list[float]],
     # 4) new entries ranked by risk-adjusted momentum
     ranked = sorted(((scored[s][0], s, scored[s][1], scored[s][2]) for s in scored if s not in held),
                      key=lambda r: (-r[0], r[1]))
-    open_names = len(held - closing)
+    open_names = len((held | pending_symbols) - closing)
     for score, sym, vol, price in ranked:
+        if sym in pending_symbols:
+            continue
         if open_names >= risk.MAX_NAMES:
             break
         if score < 0.15:
@@ -249,12 +253,14 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
     entry_price = state.setdefault("entry_price", {})
     tranches = state.setdefault("tranches", {})
     for sym in list(positions):
-        if float(positions[sym].get("qty") or 0.0) > 0 and sym not in entry_price:
+        if float(positions[sym].get("qty") or 0.0) > 0 and sym not in tranches:
             entry_price[sym] = float(positions[sym].get("avg_entry_price") or positions[sym].get("mark_price") or 0.0)
             entry_price[sym + ":at"] = time.time()
-            tranches.setdefault(sym, 1)
+            tranches[sym] = 1
 
-    intents = decide(positions, prices, equity, entry_price, tranches, now_ts=time.time())
+    open_orders = api.get_orders()
+    pending_symbols = {o.get("symbol") for o in open_orders if o.get("symbol") and o.get("client_order_id", "").startswith("mf1.") and ".probe" not in o.get("client_order_id", "")}
+    intents = decide(positions, prices, equity, entry_price, tranches, now_ts=time.time(), pending_symbols=pending_symbols)
     results: list[dict[str, Any]] = []
     for intent in intents:
         state["seq"] = int(state.get("seq", 0)) + 1
@@ -282,7 +288,6 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
         if not ok:
             rec["error"] = json.dumps(resp, ensure_ascii=False)[:500]
             log("order_refused", **rec)
-            state["seq"] = state["seq"] - 1  # refused orders do not consume a tag
         else:
             log("order_accepted", **rec)
             if intent["action"] == "buy":
@@ -290,6 +295,8 @@ def run_once(api: Api, state: dict[str, Any], commit8: str, symbols: list[str], 
                 entry_price.setdefault(intent["symbol"] + ":at", time.time())
                 tranches[intent["symbol"]] = int(tranches.get(intent["symbol"], 0)) + 1
         results.append(rec)
+        if not dry_run:
+            save_state(state)  # persist the sequence number after every order so a restart never reuses a tag
     for sym, pos in positions.items():
         if float(pos.get("qty") or 0.0) <= 0:
             entry_price.pop(sym, None)
